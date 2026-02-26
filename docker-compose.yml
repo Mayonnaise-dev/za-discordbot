@@ -1,0 +1,16 @@
+services:
+  discord-bot:
+    build: .
+    container_name: discord-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    # Connect the bot to your existing 'proxy' network
+    networks:
+      - proxy
+
+networks:
+  # This tells Docker to use the 'proxy' network
+  # that was created by your Portainer compose file.
+  proxy:
+    external: true
