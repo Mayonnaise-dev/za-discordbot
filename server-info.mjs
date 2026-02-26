@@ -2,6 +2,7 @@ import { Client, GatewayIntentBits, EmbedBuilder } from "discord.js";
 import { config } from "dotenv";
 import { GameDig } from "gamedig";
 import fetch from "node-fetch";
+import { readFile, writeFile, mkdir } from "node:fs/promises";
 
 config();
 
@@ -16,9 +17,28 @@ let statusMessage;
 
 const UPDATE_INTERVAL = 60 * 1000; // 60 seconds between updates
 const RETRY_DELAY = 15 * 1000;    // 15 seconds between connection retries
+const MESSAGE_ID_FILE = "./data/message-id.txt";
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function loadSavedMessageId() {
+  try {
+    const id = await readFile(MESSAGE_ID_FILE, "utf8");
+    return id.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveMessageId(id) {
+  try {
+    await mkdir("./data", { recursive: true });
+    await writeFile(MESSAGE_ID_FILE, id, "utf8");
+  } catch (err) {
+    console.error("❌ Failed to save message ID:", err);
+  }
 }
 
 // Load and parse KSF map data from external source
@@ -123,10 +143,35 @@ async function updateServerStatus() {
     }
 
     const channel = await client.channels.fetch(CHANNEL_ID);
+
+    // If no in-memory reference, try to recover the message from the saved ID
+    if (!statusMessage) {
+      const savedId = await loadSavedMessageId();
+      if (savedId) {
+        try {
+          statusMessage = await channel.messages.fetch(savedId);
+          console.log("✅ Recovered existing status message from saved ID.");
+        } catch {
+          console.log("⚠️ Saved message ID no longer valid, will post a new one.");
+          statusMessage = null;
+        }
+      }
+    }
+
+    // Try to edit the existing message; fall back to posting fresh if it fails
+    if (statusMessage) {
+      try {
+        await statusMessage.edit({ embeds: [embed] });
+      } catch (err) {
+        console.error("⚠️ Failed to edit message, posting fresh:", err.message);
+        statusMessage = null;
+      }
+    }
+
     if (!statusMessage) {
       statusMessage = await channel.send({ embeds: [embed] });
-    } else {
-      await statusMessage.edit({ embeds: [embed] });
+      await saveMessageId(statusMessage.id);
+      console.log(`✅ Posted new status message (ID: ${statusMessage.id}).`);
     }
   } catch (err) {
     console.error("❌ Error updating server status:", err);
